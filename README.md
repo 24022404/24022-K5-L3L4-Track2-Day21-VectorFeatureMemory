@@ -102,7 +102,7 @@ Các cách sửa:
 | `SET hnsw.iterative_scan = strict_order` (pgvector ≥ 0.8.0) | Quét tiếp index cho đến khi đủ k dòng qua bộ lọc | Thêm CPU và độ trễ. Giới hạn bởi `hnsw.max_scan_tuples` |
 | `relaxed_order` | Như trên, nhưng cho phép thứ tự lệch nhẹ. Phải sắp xếp lại bằng CTE `MATERIALIZED` | Nhanh hơn strict, phải viết SQL cẩn thận |
 | Để planner chọn btree theo `branch_id` rồi tính khoảng cách chính xác | Chi nhánh nhỏ thì quét hết chi nhánh rẻ hơn dùng ANN | Chi nhánh lớn thì chậm |
-| Qdrant: payload index trên `branch_id`, tạo **trước** khi nạp | Lọc ngay trong lúc duyệt đồ thị HNSW (filterable HNSW) | Thêm một hệ thống phải vận hành và đạt chuẩn an toàn |
+| Qdrant: payload index trên `branch_id`, tạo **trước** khi nạp | Lọc ngay trong lúc duyệt đồ thị HNSW (filterable HNSW); nếu số điểm khớp filter dưới `full_scan_threshold` thì quét payload index, tức là exact | Thêm một hệ thống phải vận hành và đạt chuẩn an toàn |
 
 Tài liệu: README pgvector, mục *Filtering* và *Iterative Index Scans*; tài liệu Qdrant về *payload index*.
 
@@ -372,7 +372,8 @@ Lập bảng 3 chi nhánh × các chế độ, mỗi ô có fill / recall / p99,
 - **C2.** Ở chi nhánh nhỏ nhất, xem cột `plan`: planner chọn đường nào? Vì sao đường đó cho recall như bạn đo được? Ở chi nhánh 10% thì exact-btree tốn bao nhiêu? Đề xuất luật chọn đường đi theo kích thước chi nhánh.
 - **C3.** So `iterative-strict` với `iterative-relaxed`. Cái gì đổi lấy cái gì? Vì sao bản relaxed bắt buộc phải sắp xếp lại bên ngoài, và điều gì xảy ra nếu quên?
 - **C4.** Đọc kết quả `leak`. Với mỗi phép thử, ghi: số dòng thấy được, số dòng của chi nhánh khác, và ý nghĩa. Với mỗi trong **bốn đường lách** ở mục 2.4, nêu cách sửa và viết **một kiểm thử tự động** (mô tả bằng lời hoặc SQL) để CI bắt được trước khi lên production.
-- **C5.** Qdrant không có RLS: ai đảm bảo filter `branch_id` luôn có mặt trong mọi request? Đề xuất một cơ chế (API gateway, collection riêng cho mỗi chi nhánh, JWT có claim, ...) và nêu cái giá của nó.
+- **C5.** Đọc cột `plan` của các dòng `qdrant`. Ở chi nhánh nào Qdrant tính exact, ở chi nhánh nào chỉ xấp xỉ, và vì sao? Ngưỡng `full_scan_threshold` (xem `vlab/txstore.py`) giống luật chọn đường bạn đề xuất ở C2 ra sao?
+  - Qdrant không có RLS: ai đảm bảo filter `branch_id` luôn có mặt trong mọi request? Đề xuất một cơ chế (API gateway, collection riêng cho mỗi chi nhánh, JWT có claim, ...) và nêu cái giá của nó.
 
 ## 8. Phần D: cuộc đua "giờ cao điểm" (30 điểm, 30 phút)
 

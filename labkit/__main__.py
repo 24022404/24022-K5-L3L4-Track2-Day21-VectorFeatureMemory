@@ -59,6 +59,30 @@ def variants(g: Path) -> list[str]:
     raise ValueError("vlab/engines.py không có VARIANTS")
 
 
+def tep_la(g: Path, frozen: set[str]) -> list[str]:
+    """Tệp .py có thể chen vào code frozen: tệp thêm trong gói frozen (vd. vlab/__init__.py), hoặc tệp ở
+    thư mục gốc trùng tên một module mà code frozen import (Python tìm thư mục của script trước)."""
+    goi = {Path(f).parent.as_posix() for f in frozen if f.endswith(".py") and "/" in f}
+    la = [p.relative_to(g).as_posix() for d in sorted(goi) for p in sorted((g / d).glob("*.py"))
+          if p.relative_to(g).as_posix() not in frozen]
+    module = set()
+    for f in frozen:
+        if f.endswith(".py") and (g / f).is_file():
+            try:
+                cay = ast.parse((g / f).read_text(encoding="utf-8"))
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+            for nut in ast.walk(cay):
+                if isinstance(nut, ast.Import):
+                    module |= {a.name.split(".")[0] for a in nut.names}
+                elif isinstance(nut, ast.ImportFrom) and nut.module and not nut.level:
+                    module.add(nut.module.split(".")[0])
+    module -= {Path(f).parts[0].removesuffix(".py") for f in frozen}
+    la += sorted(p.name for p in g.iterdir() if p.is_file() and p.suffix == ".py" and p.stem in module)
+    la += sorted(p.name for p in g.iterdir() if p.is_dir() and p.name in module and (p / "__init__.py").is_file())
+    return la
+
+
 def kiem_frozen(g: Path, k: KQ):
     mf = g / "FROZEN.sha256"
     if not mf.is_file():
@@ -72,10 +96,14 @@ def kiem_frozen(g: Path, k: KQ):
             sai.append(f"{ten.strip()} bị xoá")
         elif hashlib.sha256(p.read_bytes()).hexdigest() != h:
             sai.append(f"{ten.strip()} bị sửa")
-    for s in sai[:8]:
+    for x in tep_la(g, {ten.strip() for _, ten in dong}):
+        k.err(f"{x}: tệp lạ chen được vào code frozen khi chạy (không có trong FROZEN.sha256); xoá hoặc đổi tên tệp")
+        sai.append(x)
+    sua = [s for s in sai if s.endswith((" bị xoá", " bị sửa"))]
+    for s in sua[:8]:
         k.err(f"{s} (tệp frozen; khôi phục bằng `git checkout -- <tệp>`)")
-    if len(sai) > 8:
-        k.err(f"... và {len(sai) - 8} tệp frozen khác")
+    if len(sua) > 8:
+        k.err(f"... và {len(sua) - 8} tệp frozen khác")
     if not sai:
         k.ok(f"FROZEN.sha256: {len(dong)} tệp frozen còn nguyên")
 
@@ -204,10 +232,10 @@ def kiem_bao_cao(g: Path, k: KQ):
 
 def tep_trong_repo(g: Path) -> list[Path]:
     try:
-        r = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=g, capture_output=True,
-                           text=True, timeout=30)
+        r = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=g, capture_output=True,
+                           timeout=30)     # -z: tên có dấu không bị git đặt trong ngoặc kép, escape
         if r.returncode == 0:
-            return [g / x for x in r.stdout.splitlines() if x]
+            return [g / x for x in r.stdout.decode("utf-8", "surrogateescape").split("\0") if x]
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
     return [p for p in g.rglob("*") if p.is_file() and not (set(p.relative_to(g).parts[:-1]) & SKIP_DIRS)]

@@ -146,7 +146,8 @@ def _branch_sql(table: str, mode: str, use_where: bool) -> str:
     where = "WHERE branch_id = %(b)s" if use_where else ""
     inner = f"SELECT id, branch_id, emb <-> %(q)s AS d FROM {table} {where} ORDER BY {order} LIMIT %(k)s"
     if mode == "iterative-relaxed":      # relaxed order can return rows slightly out of order: re-sort
-        return f"WITH c AS MATERIALIZED ({inner}) SELECT id, branch_id, d FROM c ORDER BY d"
+        # PG 17+ may reuse the inner order and skip the sort; "+ 0" forces it (pgvector 0.8 README)
+        return f"WITH c AS MATERIALIZED ({inner}) SELECT id, branch_id, d FROM c ORDER BY d + 0"
     return inner
 
 
@@ -247,6 +248,12 @@ def leak_probes(table: str, branch: int, other: int, q: np.ndarray, k: int = 10)
 
 
 # --------------------------------------------------------------------------- Qdrant (Part C contrast)
+# Qdrant thresholds in KB. A filter matching fewer vectors than full_scan_threshold is answered by
+# scanning the payload index (exact); larger filters walk the filter-aware HNSW graph.
+QD_FULL_SCAN_KB = 100        # ~2 500 ten-dim vectors
+QD_INDEXING_KB = 1000
+
+
 def qdrant():
     from qdrant_client import QdrantClient
 
@@ -257,18 +264,30 @@ def qd_load(name: str, X: np.ndarray, branch: np.ndarray) -> float:
     from qdrant_client import models as m
 
     c = qdrant()
-    if c.collection_exists(name) and c.count(name, exact=True).count == len(X):
-        return 0.0
+    if c.collection_exists(name):
+        info = c.get_collection(name)
+        if (c.count(name, exact=True).count == len(X) and (info.indexed_vectors_count or 0) >= len(X)
+                and info.config.hnsw_config.full_scan_threshold == QD_FULL_SCAN_KB):
+            return 0.0
     t0 = time.perf_counter()
     if c.collection_exists(name):
         c.delete_collection(name)
+    # 180K x 10 dims is ~7 MB, below Qdrant's default 10 MB thresholds: without these two settings
+    # no HNSW graph is built and every filtered query is a plain scan.
     c.create_collection(name, vectors_config=m.VectorParams(size=X.shape[1], distance=m.Distance.EUCLID),
-                        hnsw_config=m.HnswConfigDiff(m=16, ef_construct=64))
+                        hnsw_config=m.HnswConfigDiff(m=16, ef_construct=64, full_scan_threshold=QD_FULL_SCAN_KB),
+                        optimizers_config=m.OptimizersConfigDiff(indexing_threshold=QD_INDEXING_KB))
     # payload index before upload: Qdrant then adds filter-aware links to the HNSW graph
     c.create_payload_index(name, "branch_id", field_schema=m.PayloadSchemaType.INTEGER)
     c.upload_collection(name, vectors=X, payload=[{"branch_id": int(b)} for b in branch],
                         ids=list(range(len(X))), batch_size=2048, parallel=1, wait=True)
-    while c.get_collection(name).status != m.CollectionStatus.GREEN:
+    deadline = time.monotonic() + 900
+    while True:                      # GREEN alone does not mean the HNSW graph covers every point
+        info = c.get_collection(name)
+        if info.status == m.CollectionStatus.GREEN and (info.indexed_vectors_count or 0) >= len(X):
+            break
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"Qdrant {name}: HNSW mới phủ {info.indexed_vectors_count}/{len(X)} điểm sau 15 phút")
         time.sleep(0.5)
     return round(time.perf_counter() - t0, 1)
 
@@ -294,4 +313,16 @@ def qd_branch_search(name: str, branch: int, Q: np.ndarray, k: int, ef: int) -> 
         lat[i] = time.perf_counter_ns() - t0
         found.append([p.score for p in pts])          # Euclid: score is the distance
         foreign += sum(1 for p in pts if p.payload["branch_id"] != branch)
-    return {"found_d": found, "lat_ns": lat, "foreign_rows": foreign, "plan": ["qdrant filtered HNSW"]}
+    return {"found_d": found, "lat_ns": lat, "foreign_rows": foreign, "plan": [_qd_plan(c, name, branch)]}
+
+
+def _qd_plan(c, name: str, branch: int) -> str:
+    """Which path Qdrant's planner takes for this filter: payload-index scan or filtered HNSW."""
+    from qdrant_client import models as m
+
+    n = c.count(name, count_filter=m.Filter(must=[m.FieldCondition(key="branch_id", match=m.MatchValue(value=int(branch)))]),
+                exact=True).count
+    dim = c.get_collection(name).config.params.vectors.size
+    limit = QD_FULL_SCAN_KB * 1024 // (dim * 4)
+    path = "payload-index scan (exact)" if n < limit else "filtered HNSW"
+    return f"qdrant {path}: {n} points match, full_scan_threshold ~{limit} vectors"

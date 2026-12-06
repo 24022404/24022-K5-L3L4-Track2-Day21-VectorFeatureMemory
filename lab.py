@@ -143,7 +143,8 @@ def cmd_sweep(a):
         row = {"ts": time.strftime("%F %T"), "engine": a.engine, "build": fmt(st["build"]), "params": fmt(params),
                "key": key, "value": v, "recall": round(r, 4), "p50_1c_ms": s1["p50_ms"], "p99_1c_ms": s1["p99_ms"],
                "conc": a.conc, "qps": load_out["qps"], "p50_ms": load_out["p50_ms"], "p99_ms": load_out["p99_ms"],
-               "server_cores": load_out["server_cores"], "errors": load_out["errors"], "size_mb": size_mb(st["metrics"]), "build_s": st["metrics"]["build_s"]}
+               "server_cores": load_out["server_cores"], "errors": load_out["errors"], "size_mb": size_mb(st["metrics"]), "mem_mb": st["metrics"].get("mem_mb"),
+               "build_s": st["metrics"]["build_s"]}
         append_csv("sweep.csv", row)
         print(f"{key + '=' + str(v):>14} {r:9.4f} {s1['p50_ms']:8.2f} {s1['p99_ms']:8.2f} {load_out['qps']:10.1f} {load_out['p99_ms']:8.2f}",
               flush=True)
