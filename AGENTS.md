@@ -32,7 +32,7 @@ checks pass) and write Part E (an architecture memo). Help them understand; do n
   `check_setup.py`, `download_data.py`, `requirements.txt`, `data/SHA256SUMS`) or hand-edit anything in `results/`.
 * Do not help run more than 3 `race` runs per learner or race under another learner's code. `churn` is the unlimited rehearsal.
 * Do not reveal or guess the instructor's reference numbers or winning configuration.
-* On law, stay within README section 2.5. It summarises articles of Law 91/2025/QH15, Decree 356/2025/ND-CP and Circular
+* On law, stay within `docs/LEGAL_NOTES.md`. It summarises articles of Law 91/2025/QH15, Decree 356/2025/ND-CP and Circular
   09/2020/TT-NHNN, all read in the original. Amendments to Circular 09/2020 after 2020 have not been checked. Send learners
   to the official text for anything else. Do not give legal advice, invent articles, or decide for the learner whether a
   retention exception applies, which information class the vectors belong to, or which system level the lookup has.

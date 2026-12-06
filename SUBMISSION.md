@@ -1,6 +1,6 @@
 # Nộp bài Day 21
 
-1. Chạy đủ các lệnh của Phần A–D theo [README](README.md), rồi `python lab.py plot` để sinh `results/pareto.png` và `results/ramp.png`.
+1. Chạy đủ các lệnh của Phần A–D theo [LAB](docs/LAB.md), rồi `python lab.py plot` để sinh `results/pareto.png` và `results/ramp.png`.
 2. Điền `submission/REPORT.md`. Mọi con số trong báo cáo phải có trong `results/`. Xoá hết các ô `_(điền)_`.
 3. Điền `submission/race-config.json` bằng cấu hình đua bạn muốn giảng viên chạy lại:
    ```json
@@ -8,7 +8,7 @@
    ```
    `opt` giống hệt chuỗi `--opt` đã dùng khi `build` (chuỗi rỗng nếu dùng mặc định), `set` giống hệt `--set` của lượt race. Phải có một dòng trong `results/leaderboard.csv` khớp cả bốn trường.
 4. Chạy `python3 -m labkit` (Windows: `py -m labkit`). Lệnh kiểm hình thức: tệp frozen còn nguyên, đủ tệp trong `results/`, báo cáo đã điền, `race-config.json` hợp lệ và khớp leaderboard, không quá 3 lượt race, không có key hay `.env` trong repo. Dòng `✗` là lỗi cần sửa, dòng `!` là cảnh báo. Kết quả `Sẵn sàng nộp.` không phải điểm.
-5. Tạo repo **private** tên `K5-L3L4-Track2-DAY21-<MSSV>-VectorFeatureMemory`, đẩy lên nhánh `main`, mời giảng viên với quyền đọc. Chạy `git rev-parse HEAD`. Nộp URL repo cùng SHA 40 ký tự của commit cuối trên LMS, kèm họ tên và MSSV.
+5. Tạo repo **private** tên `K5-L3L4-Track2-DAY21-HoVaTen-MSSV-VectorFeatureMemory`, đẩy lên nhánh `main`, mời giảng viên với quyền đọc. Chạy `git rev-parse HEAD`. Nộp URL repo cùng SHA 40 ký tự của commit cuối trên LMS, kèm họ tên và MSSV.
 
 | Phần | Đường dẫn |
 |---|---|

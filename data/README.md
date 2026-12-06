@@ -1,6 +1,6 @@
 # Dữ liệu Lab 21
 
-Cohere 100K tự tải bằng `python3 download_data.py`. PaySim lấy từ file `lab21-paysim.zip` giảng viên phát qua LMS, giải nén ở thư mục gốc repo. Cách làm chi tiết ở README mục 4, bước 1. Xong thì chạy `python3 check_setup.py` để kiểm checksum (`SHA256SUMS`). Ngoài `SHA256SUMS` và tệp này, mọi thứ trong `data/` nằm trong `.gitignore`: không đẩy dữ liệu lên repo nộp bài.
+Cohere 100K tự tải bằng `python3 download_data.py`. PaySim lấy từ file `lab21-paysim.zip` giảng viên phát qua LMS, giải nén ở thư mục gốc repo. Cách làm chi tiết ở [SETUP](../docs/SETUP.md), Bước 1. Xong thì chạy `python3 check_setup.py` để kiểm checksum (`SHA256SUMS`). Ngoài `SHA256SUMS` và tệp này, mọi thứ trong `data/` nằm trong `.gitignore`: không đẩy dữ liệu lên repo nộp bài.
 
 | Đường dẫn | Nguồn | Giấy phép | Dùng ở |
 |---|---|---|---|

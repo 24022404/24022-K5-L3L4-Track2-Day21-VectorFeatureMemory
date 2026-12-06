@@ -61,7 +61,7 @@ Bảng Phần C (`results/branch.csv`):
 |---|---:|---:|---|
 | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
 
-  Cách sửa và kiểm thử CI cho từng đường lách trong bốn đường ở README mục 2.4: _(điền)_
+  Cách sửa và kiểm thử CI cho từng đường lách trong bốn đường ở docs/GUIDE.md mục 2.4: _(điền)_
 - **C5.** Cơ chế bắt buộc filter `branch_id` cho Qdrant và cái giá của nó: _(điền)_
 
 ## Phần D: cuộc đua giờ cao điểm

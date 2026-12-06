@@ -1,6 +1,6 @@
 # Các mốc Day 21
 
-Buổi học 150 phút: 20 phút mở đầu (đề bài của technical lead, đọc mục 2), sau đó các mốc dưới đây. CP0 làm ở nhà trước buổi.
+Buổi học 150 phút: 20 phút mở đầu (đề bài của technical lead, đọc [GUIDE](docs/GUIDE.md) mục 2), sau đó các mốc dưới đây. CP0 làm ở nhà trước buổi.
 
 | Mốc và thời lượng | Cần làm | Sản phẩm | Cần hiểu | Tự kiểm tra | Commit gợi ý |
 |---|---|---|---|---|---|
