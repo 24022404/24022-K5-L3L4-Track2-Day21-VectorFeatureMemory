@@ -66,7 +66,7 @@ def prepare_paysim(n: int = 100_000, seed: int = 21) -> dict:
         "legit_weight": round(len(legit) / len(sample), 3),
         "subset_seed": seed,
     }
-    STATS.write_text(json.dumps(stats, indent=2))
+    STATS.write_bytes(json.dumps(stats, indent=2).encode("utf-8"))   # LF on every OS, so the checksum holds
     return stats
 
 

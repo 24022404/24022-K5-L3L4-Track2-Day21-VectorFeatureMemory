@@ -23,8 +23,14 @@ MAX_PROCS = max(1, min(4, (os.cpu_count() or 4) // 2))
 
 def _client_loop(variant, params, queries, k, start_ns, end_ns, seed, record, out, errs):
     eng = make(variant)
-    h = eng.connect()
-    eng.apply_search(h, params)
+    try:
+        h = eng.connect()
+        eng.apply_search(h, params)
+    except Exception as e:              # a client that never ran is an error, not a smaller race
+        errs.append("client init: " + repr(e)[:180])
+        return
+    if time.time_ns() > start_ns:       # missed the start of the window: the run did not have `conc` clients
+        errs.append("client ready after the measurement window started")
     rng = np.random.default_rng(seed)
     lat, starts, qidx, res = [], [], [], []
     while time.time_ns() < start_ns:
@@ -99,11 +105,12 @@ def _writer(variant, insert_vecs, insert_ids, erase_groups, ins_rate, erase_rate
 def write_lag(done: list, rate: float, start_ns: int) -> dict:
     """Seconds between when each row was due (k-th row at (k+1)/rate) and when its commit returned."""
     if not done:
-        return {"p50_s": None, "p99_s": None, "max_s": None}
+        return {"p50_s": None, "p99_s": None, "max_s": None, "p99_s_exact": None}
     k = np.arange(1, len(done) + 1)
     lag = (np.array([t for _, t in done]) - start_ns) / 1e9 - k / rate
-    return {"p50_s": round(float(np.percentile(lag, 50)), 3), "p99_s": round(float(np.percentile(lag, 99)), 3),
-            "max_s": round(float(lag.max()), 3)}
+    p99 = float(np.percentile(lag, 99))
+    return {"p50_s": round(float(np.percentile(lag, 50)), 3), "p99_s": round(p99, 3),
+            "max_s": round(float(lag.max()), 3), "p99_s_exact": p99}
 
 
 def run_load(variant, params, queries, conc, duration, k=10, record=False, writer=None, warm=3.0):
@@ -138,6 +145,7 @@ def run_load(variant, params, queries, conc, duration, k=10, record=False, write
     res = np.concatenate([p[3] for p in parts]) if record else None
     errs = [e for p in parts for e in p[4]]
     out = summarize(lat, duration)
+    out["p99_ms_exact"] = float(np.percentile(lat / 1e6, 99)) if len(lat) else math.nan   # SLO checks use this
     out.update(conc=conc, errors=len(errs), error_sample=errs[:3])
     out["littles_L"] = round(out["qps"] * out["mean_ms"] / 1000, 2)   # should be close to conc
     out.update(cpu_delta(cpu.get("a"), cpu.get("b"), duration))

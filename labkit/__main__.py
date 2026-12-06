@@ -16,7 +16,9 @@ import sys
 from pathlib import Path
 
 MAX_RACES = 3
-REQ_FILES = ["sweep.csv", "ramp.csv", "pareto.png", "fraud.csv", "branch.csv", "leaderboard.csv"]
+REQ_FILES = ["sweep.csv", "ramp.csv", "pareto.png", "ramp.png", "state.json", "fraud.csv", "branch.csv",
+             "leaderboard.csv", "race-attempts.csv"]
+REPORT_SECTIONS = ["## Phần A", "## Phần B", "## Phần C", "## Phần D", "## Phần E", "## Ghi chú dùng AI"]
 REQ_GLOBS = {"leak-*.json": "chạy `python lab.py leak`", "race-*.json": "chạy `python lab.py race ...`"}
 PG_NOT_HNSW_F32 = {"pg-halfvec", "pg-vchordrq"}
 QD_COMPRESSED = {"qd-int8", "qd-turbo", "qd-binary"}
@@ -95,6 +97,8 @@ def kiem_ket_qua(g: Path, k: KQ):
         engines = {e for e, _ in cauhinh}
         if len(cauhinh) < 3:
             k.err(f"sweep.csv mới có {len(cauhinh)} cấu hình (engine, build); Phần B1 cần ít nhất 3")
+        elif "pg-hnsw" not in engines:
+            k.err("sweep.csv chưa có pg-hnsw (cấu hình gốc của Phần B1)")
         elif not engines & PG_NOT_HNSW_F32:
             k.err("sweep.csv chưa có cấu hình Postgres nào khác HNSW float32 (pg-halfvec hoặc pg-vchordrq)")
         elif not engines & QD_COMPRESSED:
@@ -129,6 +133,9 @@ def kiem_race(g: Path, k: KQ, ds_engine: list[str]):
     except ValueError as e:
         k.err(f"submission/race-config.json không phải JSON hợp lệ: {e}")
         return
+    if not isinstance(cfg, dict):
+        k.err("submission/race-config.json phải là một object JSON {\"team\": ..., \"engine\": ..., ...}")
+        return
     thieu = [x for x in ("team", "engine", "opt", "set") if not isinstance(cfg.get(x), str)]
     if thieu:
         k.err("race-config.json thiếu khoá dạng chuỗi: " + ", ".join(thieu))
@@ -139,9 +146,6 @@ def kiem_race(g: Path, k: KQ, ds_engine: list[str]):
         return
     if engine not in ds_engine:
         k.err(f"race-config.json: engine `{engine}` không có trong lab ({', '.join(ds_engine)})")
-        return
-    if not cfg["set"].strip():
-        k.err("race-config.json: `set` trống; điền đúng chuỗi --set của lượt race")
         return
 
     lb = g / "results/leaderboard.csv"
@@ -159,6 +163,12 @@ def kiem_race(g: Path, k: KQ, ds_engine: list[str]):
     so_json = len(list((g / "results").glob(f"race-{team}-*.json")))
     if so_json > MAX_RACES:
         k.err(f"có {so_json} tệp results/race-{team}-*.json; tối đa {MAX_RACES} lượt race")
+    lt = g / "results/race-attempts.csv"
+    if lt.is_file():
+        so_luot = sum(1 for x in doc_csv(lt) if x.get("team") == team)
+        if so_luot > MAX_RACES:
+            k.err(f"results/race-attempts.csv ghi {so_luot} lượt race đã bắt đầu của `{team}` (tính cả lượt bị dừng); "
+                  f"tối đa {MAX_RACES}")
 
     khop = [x for x in cua_nhom if x.get("engine") == engine and kv(x.get("build")) == kv(cfg["opt"])
             and kv(x.get("params")) == kv(cfg["set"])]
@@ -180,10 +190,14 @@ def kiem_bao_cao(g: Path, k: KQ):
         return
     s = p.read_text(encoding="utf-8")
     n = s.count("_(điền)_")
+    mat = [h for h in REPORT_SECTIONS if h not in s]
     if n:
         k.err(f"submission/REPORT.md: còn {n} ô _(điền)_")
-    else:
-        k.ok("submission/REPORT.md: đã điền đủ")
+    if mat:
+        k.err("submission/REPORT.md thiếu mục: " + ", ".join(h.lstrip("# ") for h in mat))
+    if not n and not mat:
+        k.ok("submission/REPORT.md: không còn ô _(điền)_, đủ các mục A–E và ghi chú dùng AI "
+             "(nội dung do giảng viên chấm)")
     if re.search(r"(?i)13/2023", s) and not re.search(r"(?i)hết hiệu lực", s):
         k.warn("REPORT.md dẫn NĐ 13/2023: văn bản này hết hiệu lực từ 01/01/2026")
 

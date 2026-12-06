@@ -13,7 +13,7 @@ services:
     cpuset: "0-3"
     mem_limit: 3g
     environment: {POSTGRES_PASSWORD: lab, POSTGRES_DB: lab}
-    ports: ["55433:5432"]
+    ports: ["127.0.0.1:55433:5432"]   # host-only: lab DBs have no real auth
     command:
       - postgres
       - -c
@@ -36,7 +36,7 @@ services:
     container_name: d21lab-qdrant
     cpuset: "4-7"
     mem_limit: 3g
-    ports: ["56334:6333", "56335:6334"]   # REST, gRPC
+    ports: ["127.0.0.1:56334:6333", "127.0.0.1:56335:6334"]   # REST, gRPC; host-only
     volumes: [qdata:/qdrant/storage]
 volumes:
   pgdata: {}

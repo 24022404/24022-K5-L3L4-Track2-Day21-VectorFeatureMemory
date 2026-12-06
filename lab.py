@@ -59,11 +59,31 @@ def state() -> dict:
     return json.loads(STATE.read_text()) if STATE.exists() else {}
 
 
+def save_state(st: dict) -> None:
+    STATE.write_text(json.dumps(st, indent=2))
+
+
+def set_dirty(family: str, dirty: bool) -> None:
+    """A run that writes to the index marks it dirty first and clears the mark only after the base set
+    is restored. If the run dies in between, the index no longer equals the base set and must be rebuilt."""
+    st = state()
+    if family in st:
+        if dirty:
+            st[family]["dirty"] = True
+        else:
+            st[family].pop("dirty", None)
+        save_state(st)
+
+
 def require_built(engine: str) -> dict:
     fam = make(engine).family
     st = state().get(fam)
     if not st or st["engine"] != engine:
         raise SystemExit(f"Index hiện tại của {fam} là {st and st['engine']}; chạy: python lab.py build --engine {engine}")
+    if st.get("dirty"):
+        raise SystemExit(f"Index {engine} còn dữ liệu của một lượt churn/race bị dừng giữa chừng hoặc chạy --no-restore, "
+                         f"nên recall đo tiếp sẽ sai. Build lại: python lab.py build --engine {engine} "
+                         f"--opt '{fmt(st['build'])}'")
     return st
 
 
@@ -97,10 +117,13 @@ def cmd_build(a):
     eng = make(a.engine)
     opts = kv(a.opt)
     print(f"build {a.engine} {opts or '(mặc định)'} ...", flush=True)
+    st = state()
+    st.pop(eng.family, None)          # build drops the old index first; forget it before that happens
+    save_state(st)
     out = eng.build(train, opts)
     st = state()
     st[eng.family] = {"engine": a.engine, "build": opts, "metrics": out, "ts": time.strftime("%F %T")}
-    STATE.write_text(json.dumps(st, indent=2))
+    save_state(st)
     print(json.dumps(out, indent=2))
 
 
@@ -172,18 +195,25 @@ def churn_run(engine, params, conc, duration, ins_rate, erase_rate, seed=7):
     writer = {"insert_vecs": np.asarray(train[insert_ids]), "insert_ids": insert_ids,
               "erase_groups": [groups[i] for i in pick], "ins_rate": ins_rate, "erase_rate": erase_rate}
     before = eng.stats()
+    set_dirty(eng.family, True)
     out, raw = bench.run_load(engine, params, test, conc, duration, record=True, writer=writer)
     ins_done, del_done, erased = raw["writer"]
-    after = eng.stats()
-    gt_live = _live_gt(train, test, ins_done, del_done)
-    found, _ = bench.single_pass(engine, params, test)
+    try:
+        after = eng.stats()
+        gt_live = _live_gt(train, test, ins_done, del_done)
+        found, _ = bench.single_pass(engine, params, test)
+        recall = recall_at_k(found, gt_live)
+    except BaseException:
+        _restore(eng, train, ins_done, del_done)
+        set_dirty(eng.family, False)
+        raise
     result = {
         "engine": engine, "params": params, "load": out,
         "writes": {"inserted": len(ins_done), "customers_erased": len(erased), "rows_erased": len(del_done),
                    "target_inserts": int(ins_rate * duration), "target_erasures": int(erase_rate * duration),
                    "insert_lag": bench.write_lag(ins_done, ins_rate, raw["start_ns"]),
                    "erasure_lag": bench.write_lag(erased, erase_rate, raw["start_ns"])},
-        "ghost_hits": bench.ghost_hits(raw), "recall_after_churn": round(recall_at_k(found, gt_live), 4),
+        "ghost_hits": bench.ghost_hits(raw), "recall_after_churn": round(recall, 4), "recall_after_churn_exact": recall,
         "stats_before": before, "stats_after": after, "timeline_p99": bench.timeline(raw),
     }
     return eng, train, ins_done, del_done, test, gt_live, result
@@ -195,12 +225,15 @@ def cmd_churn(a):
     eng, train, ins_done, del_done, test, gt_live, res = churn_run(
         a.engine, params, a.conc, a.duration, a.insert_rate, a.erase_rate)
     res["build"] = st["build"]
-    res["maintenance"] = eng.maintenance()
-    res["stats_after_maintenance"] = eng.stats()
-    found, _ = bench.single_pass(a.engine, params, test)
-    res["recall_after_maintenance"] = round(recall_at_k(found, gt_live), 4)
-    if not a.no_restore:
-        res["restore"] = _restore(eng, train, ins_done, del_done)
+    try:
+        res["maintenance"] = eng.maintenance()
+        res["stats_after_maintenance"] = eng.stats()
+        found, _ = bench.single_pass(a.engine, params, test)
+        res["recall_after_maintenance"] = round(recall_at_k(found, gt_live), 4)
+    finally:
+        if not a.no_restore:
+            res["restore"] = _restore(eng, train, ins_done, del_done)
+            set_dirty(eng.family, False)
     print(json.dumps(res, indent=2, default=str))
     print("saved", dump(f"churn-{a.engine}", res))
 
@@ -211,20 +244,27 @@ def cmd_race(a):
     R = RACE
     print(f"RACE {a.team}: {a.engine} {params}, conc={R['conc']}, {R['duration']}s, "
           f"+{R['ins_rate']}/s insert, {R['erase_rate']} customers/s erased", flush=True)
+    # Recorded before any write, so an interrupted race still counts as one of the 3 attempts.
+    append_csv("race-attempts.csv", {"ts": time.strftime("%F %T"), "team": a.team, "engine": a.engine,
+                                     "build": fmt(st["build"]), "params": fmt(params)})
     eng, train, ins_done, del_done, _, _, res = churn_run(
         a.engine, params, R["conc"], R["duration"], R["ins_rate"], R["erase_rate"])
-    w = res["writes"]
-    write_ratio = min(w["inserted"] / max(1, w["target_inserts"]), w["customers_erased"] / max(1, w["target_erasures"]))
-    lag = w["insert_lag"]["p99_s"]
-    checks = {"recall": res["recall_after_churn"] >= R["recall_min"],
-              "p99": res["load"]["p99_ms"] <= R["p99_max_ms"],
-              "no_errors": res["load"]["errors"] == 0,
-              "no_ghosts": res["ghost_hits"] == 0,
-              "fresh": lag is not None and lag <= R["insert_lag_p99_max_s"],
-              "writes_kept_up": write_ratio >= R["min_write_ratio"]}
-    met = all(checks.values())
-    score = res["load"]["qps"] if met else 0.0
-    _restore(eng, train, ins_done, del_done)
+    try:
+        w = res["writes"]
+        write_ratio = min(w["inserted"] / max(1, w["target_inserts"]), w["customers_erased"] / max(1, w["target_erasures"]))
+        lag = w["insert_lag"]["p99_s"]
+        lag_exact = w["insert_lag"]["p99_s_exact"]      # checks compare unrounded values; rounding is for display
+        checks = {"recall": res["recall_after_churn_exact"] >= R["recall_min"],
+                  "p99": res["load"]["p99_ms_exact"] <= R["p99_max_ms"],
+                  "no_errors": res["load"]["errors"] == 0,
+                  "no_ghosts": res["ghost_hits"] == 0,
+                  "fresh": lag_exact is not None and lag_exact <= R["insert_lag_p99_max_s"],
+                  "writes_kept_up": write_ratio >= R["min_write_ratio"]}
+        met = all(checks.values())
+        score = res["load"]["qps"] if met else 0.0
+    finally:
+        _restore(eng, train, ins_done, del_done)
+        set_dirty(eng.family, False)
     row = {"ts": time.strftime("%F %T"), "team": a.team, "engine": a.engine, "build": fmt(st["build"]),
            "params": fmt(params), "qps": res["load"]["qps"], "p99_ms": res["load"]["p99_ms"],
            "recall": res["recall_after_churn"], "ghosts": res["ghost_hits"], "write_ratio": round(write_ratio, 3),
@@ -232,7 +272,7 @@ def cmd_race(a):
            "slo_met": met, "failed": ",".join(k for k, v in checks.items() if not v), "score": score,
            "insert_lag_p99_s": lag, "erasure_lag_p99_s": w["erasure_lag"]["p99_s"]}
     append_csv("leaderboard.csv", row)
-    res.update(checks=checks, score=score, slo=R)
+    res.update(team=a.team, build=st["build"], checks=checks, score=score, slo=R)
     dump(f"race-{a.team}-{a.engine}", res)
     print(json.dumps(row, indent=2))
 
@@ -261,11 +301,14 @@ def _fraud_data():
     later = sub["step"].to_numpy() > split
     y = sub["isFraud"].to_numpy()
     rng = np.random.default_rng(0)
-    q_i = np.r_[np.flatnonzero(later & (y == 1)), rng.choice(np.flatnonzero(later & (y == 0)), 5000, replace=False)]
+    later_legit = np.flatnonzero(later & (y == 0))
+    q_i = np.r_[np.flatnonzero(later & (y == 1)), rng.choice(later_legit, 5000, replace=False)]
     mem, qd = sub.iloc[mem_i], sub.iloc[q_i]
     sc = bank.Scaler(bank.features(mem))
     return {"X": sc(bank.features(mem)), "Q": sc(bank.features(qd)), "y_mem": y[mem_i], "y_q": y[q_i],
-            "cust": cust[mem_i], "step": mem["step"].to_numpy(), "split": split, "w_legit": st["legit_weight"]}
+            "cust": cust[mem_i], "step": mem["step"].to_numpy(), "split": split,
+            # each sampled legit query stands for legit_weight (subset sampling) x later_legit/5000 (query sampling) rows
+            "w_legit": st["legit_weight"] * len(later_legit) / 5000}
 
 
 def cmd_fraud(a):

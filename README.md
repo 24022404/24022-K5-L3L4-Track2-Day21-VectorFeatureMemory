@@ -56,7 +56,7 @@ Mọi con số "tác giả báo" đều chưa được tái lập trong lab này
 
 - **Chấm điểm bằng hàng xóm gần nhất.** Mã hoá giao dịch thành vector feature, tìm top-k giao dịch đã gắn nhãn gần nhất, rồi chấm điểm theo nhãn và khoảng cách của chúng. Đây là hướng của VecAug [pre] và TRE (AAAI) [PR].
   - TRE cảnh báo: gộp cả những hàng xóm ở xa làm điểm bị nhiễu.
-  - Lab dùng điểm = trung bình nhãn gian lận, có trọng số 1/(1 + khoảng cách).
+  - Lab dùng điểm = trung bình nhãn gian lận, có trọng số 1/(khoảng cách + 0,001). Hàng xóm trùng hệt (khoảng cách 0) nặng gấp khoảng 1.000 lần hàng xóm ở khoảng cách 1.
 - **Ngân sách độ trễ.** Một bài phân rã ngân sách chấm điểm gian lận thời gian thực [blog] đặt cả luồng trong khoảng 100 ms và tra feature trong 20–30 ms. Quá ngân sách thì giao dịch rơi sang giám sát bất đồng bộ, và gian lận lọt qua trước khi bị phát hiện.
 - **Độ tươi.** Các bài thực hành [blog] nhấn mạnh: feature cũ không báo lỗi mà cho kết quả sai một cách tự tin. Vì vậy mỗi feature cần một cam kết độ tươi công bố rõ.
   - Snowflake tự công bố độ tươi P50 < 200 ms.
@@ -342,7 +342,7 @@ python lab.py fraud --index ivfflat --opt lists=265
 ```
 
 - **B3a.** Tìm cấu hình có `fill` < 1. Vì sao index trả về ít hơn k dòng? Lỗi này có phát sinh exception không? Bạn sẽ phát hiện nó trong production bằng metric nào?
-- **B3b.** So sánh mức giảm recall với mức giảm catch@1% giữa (i) HNSW m=16 với `ef_search` nhỏ nhất và (ii) HNSW m=4. Hai cách làm recall giảm có làm catch giảm như nhau không? Giải thích. Gợi ý: xem gian lận PaySim phân bố trong không gian feature thế nào, và hàng xóm nào quyết định điểm.
+- **B3b.** So sánh mức giảm recall với mức giảm catch@1% giữa (i) HNSW m=16 với `ef_search` nhỏ nhất và (ii) HNSW m=4. Hai cách làm recall giảm có làm catch giảm như nhau không? Giải thích. Mỗi lệnh `fraud --index hnsw` build lại đồ thị, và HNSW chọn tầng của nút ngẫu nhiên. Hãy chạy mỗi cấu hình ít nhất 2–3 lần trước khi kết luận, và so chênh lệch giữa hai cấu hình với chênh lệch giữa các lần build. Gợi ý: xem gian lận PaySim phân bố trong không gian feature thế nào, và hàng xóm nào quyết định điểm.
   - Kết luận cho hội đồng: nên đặt SLO trên recall, trên catch@FPR, hay trên cả hai? Vì sao?
 - **B3c.** Dùng p99 của exact search ở Phần A2. Nếu exact đã nằm trong ngân sách, ANN mua được gì? Thử lập luận ở quy mô 100 triệu giao dịch.
 - **B3d (thảo luận).** Tỉ lệ gian lận PaySim tăng mạnh từ tuần đầu sang các tuần sau. Hồ sơ gian lận trong bộ nhớ "già" đi thì điều gì xảy ra với catch? Liên hệ với luật độ tươi ở Phần D.
@@ -401,9 +401,9 @@ python lab.py leaderboard
 ```
 
 Luật:
-- Tối đa **3 lượt race** mỗi học viên. `churn` là tập dượt, không giới hạn.
+- Tối đa **3 lượt race** mỗi học viên. `churn` là tập dượt, không giới hạn. Mỗi lần gọi `race` được ghi vào `results/race-attempts.csv` trước khi chạy, kể cả lượt lỗi giữa chừng; labkit đếm theo tệp này.
 - Không sửa `compose.yaml`, `compose.small.yaml`, `vlab/` hay `RACE`. Chỉ được chọn engine, `--opt` và `--set`.
-- Mỗi lượt tự trả dữ liệu về tập gốc.
+- Mỗi lượt tự trả dữ liệu về tập gốc. Nếu lượt lỗi hoặc bị Ctrl+C trước khi trả về xong, index bị đánh dấu "bẩn" trong `results/state.json` và lệnh sau sẽ yêu cầu `build` lại. `churn --no-restore` cố ý để index bẩn.
 - Dùng một mã học viên duy nhất cho `--team`, đặt theo MSSV (ví dụ `hv2101234`), trùng với `team` trong `submission/race-config.json`.
 
 **Thứ hạng tính trên máy giảng viên.** Mỗi học viên đua trên máy khác nhau, nên QPS giữa các máy không so trực tiếp được. Bạn điền cấu hình chọn vào `submission/race-config.json`:
