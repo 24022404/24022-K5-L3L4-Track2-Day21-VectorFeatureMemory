@@ -1,4 +1,4 @@
-"""Engine adapters: one small interface over PostgreSQL (pgvector, VectorChord) and Qdrant.
+"""Engine adapters: one small interface over PostgreSQL (pgvector, VectorChord), Qdrant and FAISS IVF-PQ.
 
 Every adapter is picklable (it holds only names and option dicts); connections are
 opened inside each load-generator process with `connect()`.
@@ -276,6 +276,86 @@ class QdrantEngine:
         return {"maintenance": "optimizer (auto vacuum/merge)", "maintenance_s": round(dt, 2)}
 
 
+# --------------------------------------------------------------------------- FAISS IVF-PQ
+class FaissEngine:
+    """IVF-PQ (IVFADC, Jégou et al. TPAMI 2011) via FAISS, in-process, read-only.
+
+    Index = coarse k-means into `nlist` cells; each vector's residual is cut into `m` sub-vectors and each
+    sub-vector stored as an `nbits`-bit code (768-d float32 = 3072 B -> m bytes). A query scans `nprobe`
+    cells with asymmetric distances (query exact, base vectors as codes). The index is wrapped in
+    IndexRefineFlat: with `refine` = k_factor > 1 it fetches k*refine PQ candidates and re-ranks them on the
+    full vectors (the slide's "rerank"); refine=1 keeps the PQ ranking.
+
+    No server: each load-generator process mmaps the same index file and searches with one thread, so
+    QPS is an in-process upper bound without network or SQL cost. Not comparable 1:1 with pg/qdrant and
+    not usable in churn/race (no insert/delete); use it in build/sweep/ramp only.
+    """
+    family = "faiss"
+    container = None                  # no docker container: server_cores / mem_mb are reported as None
+
+    def __init__(self, variant: str):
+        self.variant = variant
+
+    @staticmethod
+    def _path():
+        from pathlib import Path
+        return Path(__file__).resolve().parent.parent / "results" / "faiss-ivfpq.index"
+
+    def connect(self):
+        import faiss
+
+        faiss.omp_set_num_threads(1)  # one client = one core, like one DB connection
+        return faiss.read_index(str(self._path()), faiss.IO_FLAG_MMAP | faiss.IO_FLAG_READ_ONLY)
+
+    def apply_search(self, index, params: dict) -> None:
+        import faiss
+
+        faiss.extract_index_ivf(index).nprobe = int(params.get("nprobe", 8))
+        index.k_factor = float(params.get("refine", 1))
+
+    def search(self, index, q: np.ndarray, k: int) -> list[int]:
+        _, ids = index.search(np.asarray(q, dtype=np.float32).reshape(1, -1), k)
+        return [int(i) for i in ids[0] if i >= 0]
+
+    def insert(self, index, ids, X) -> None:
+        raise SystemExit("faiss-ivfpq chỉ dùng cho build/sweep/ramp (không có ghi/xoá); churn/race hãy dùng pg-* hoặc qd-*")
+
+    delete = insert
+
+    def build(self, train, opts: dict) -> dict:
+        import faiss
+
+        nlist, m, nbits = int(opts.get("nlist", 300)), int(opts.get("m", 96)), int(opts.get("nbits", 8))
+        if DIM % m:
+            raise SystemExit(f"m phải chia hết {DIM} (ví dụ 48, 96, 192)")
+        faiss.omp_set_num_threads(int(opts.get("build_threads", 4)))
+        X = np.ascontiguousarray(np.asarray(train[:BASE_N], dtype=np.float32))
+        quant = faiss.IndexFlatIP(DIM)                       # unit vectors: inner product == cosine ranking
+        ivfpq = faiss.IndexIVFPQ(quant, DIM, nlist, m, nbits, faiss.METRIC_INNER_PRODUCT)
+        index = faiss.IndexRefineFlat(ivfpq)
+        t0 = time.perf_counter()
+        index.train(X)
+        index.add(X)
+        build_s = time.perf_counter() - t0
+        self._path().parent.mkdir(exist_ok=True)
+        faiss.write_index(index, str(self._path()))
+        return {"load_s": 0.0, "build_s": round(build_s, 1), "plan_uses_index": True, **self.stats()}
+
+    def stats(self) -> dict:
+        import faiss
+
+        index = faiss.read_index(str(self._path()), faiss.IO_FLAG_MMAP | faiss.IO_FLAG_READ_ONLY)
+        ivf = faiss.extract_index_ivf(index)
+        n = ivf.ntotal
+        pq_mb = (n * (ivf.code_size + 8) + ivf.nlist * DIM * 4) / 2**20     # codes + ids + centroids
+        return {"index_mb": round(pq_mb, 1), "refine_mb": round(n * DIM * 4 / 2**20, 1),
+                "file_mb": round(self._path().stat().st_size / 2**20, 1), "live_rows": n, "dead_rows": 0,
+                "code_bytes": ivf.code_size, "mem_mb": None}
+
+    def maintenance(self) -> dict:
+        return {"maintenance": "none (read-only)", "maintenance_s": 0.0}
+
+
 # --------------------------------------------------------------------------- registry
 # name -> (adapter class, the one knob students sweep, default sweep values)
 VARIANTS = {
@@ -286,6 +366,7 @@ VARIANTS = {
     "qd-int8": (QdrantEngine, "ef", [16, 32, 64, 128, 256]),
     "qd-turbo": (QdrantEngine, "ef", [16, 32, 64, 128, 256]),
     "qd-binary": (QdrantEngine, "ef", [16, 32, 64, 128, 256]),
+    "faiss-ivfpq": (FaissEngine, "nprobe", [1, 2, 4, 8, 16, 32, 64]),
 }
 
 

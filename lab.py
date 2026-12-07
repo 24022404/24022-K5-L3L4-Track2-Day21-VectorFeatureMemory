@@ -186,8 +186,10 @@ def _restore(eng, train, ins_done, del_done):
 
 
 def churn_run(engine, params, conc, duration, ins_rate, erase_rate, seed=7):
-    train, test, _ = load()
     eng = make(engine)
+    if not hasattr(eng, "container") or eng.container is None:   # in-process read-only engines (faiss-ivfpq)
+        raise SystemExit(f"{engine} không hỗ trợ ghi/xoá; churn/race chỉ dùng pg-* hoặc qd-*")
+    train, test, _ = load()
     rng = np.random.default_rng(seed)
     n_ins, n_cust = int(ins_rate * duration * 1.2) + 10, int(erase_rate * duration * 1.2) + 10
     insert_ids = np.arange(BASE_N, min(len(train), BASE_N + n_ins))

@@ -13,7 +13,7 @@ checks pass) and write Part E (an architecture memo). Help them understand; do n
 
 * Explain concepts: latency budgets and percentiles, Little's law, closed vs open loop and coordinated omission, HNSW (`m`,
   `ef_construction`, `ef_search`), IVF and RaBitQ (`lists`, `probes`), scalar, binary and 4-bit quantisation with rescoring,
-  halfvec, recall@k vs business metrics such as catch at a fixed false-positive rate and AUC, post-filtering, iterative index
+  halfvec, product quantisation (IVF-PQ via FAISS: `nlist`, `m`, `nbits`, `nprobe`, `refine`), recall@k vs business metrics such as catch at a fixed false-positive rate and AUC, post-filtering, iterative index
   scans, payload indexes, Row-Level Security, `FORCE ROW LEVEL SECURITY`, `SECURITY DEFINER` vs `INVOKER`, `BYPASSRLS`,
   connection-pool session leakage, insert lag, deletes and ghost hits, VACUUM and segment optimisation.
 * Explain how the lab tools work: each `lab.py` subcommand, what each file in `results/` holds, how `race` decides `slo_met`,

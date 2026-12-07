@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 G = Path(__file__).resolve().parent
-GOI = ["psycopg", "pgvector", "qdrant_client", "numpy", "pandas", "pyarrow", "matplotlib"]
+GOI = ["psycopg", "pgvector", "qdrant_client", "numpy", "pandas", "pyarrow", "matplotlib", "faiss"]
 CONG = {55433: "Postgres (d21lab-pg)", 56334: "Qdrant REST (d21lab-qdrant)", 56335: "Qdrant gRPC (d21lab-qdrant)"}
 CONTAINER = ["d21lab-pg", "d21lab-qdrant"]
 ok = True

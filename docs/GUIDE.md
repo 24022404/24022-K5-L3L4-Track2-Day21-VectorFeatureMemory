@@ -58,10 +58,12 @@ Mọi con số "tác giả báo" đều chưa được tái lập trong lab này
 |---|---|---|---|
 | Graph (HNSW) | Đồ thị nhiều tầng, tìm tham lam từ tầng thưa xuống tầng dày | `ef_search` / `ef` | `pg-hnsw`, `pg-halfvec`, `qd-*`, bảng `tx_*` |
 | IVF + RaBitQ | Chia thành `lists` cụm, chỉ quét `probes` cụm gần nhất, ước lượng khoảng cách bằng mã RaBitQ rồi tính lại | `probes` | `pg-vchordrq`; IVFFlat ở Phần B3 |
+| IVF-PQ (IVFADC) | Như IVF, nhưng mỗi vector (phần dư so với tâm cụm) cắt thành `m` đoạn, mỗi đoạn thay bằng chỉ số codeword `nbits` bit; khoảng cách tính bất đối xứng (query giữ nguyên, base là mã) qua bảng tra | `nprobe`, `refine` (k_factor) | `faiss-ivfpq` (tuỳ chọn, B1b) |
 | Nén vector | Search trên bản nén, rồi chấm lại top-k×oversampling bằng vector gốc | `rescore`, `oversampling` | `qd-int8`, `qd-turbo`, `qd-binary`, `pg-halfvec` |
 
 Bối cảnh nghiên cứu:
 - Graph index ở quy mô tỷ vector: SIGMOD 2025 [PR].
+- Product Quantization / IVFADC: Jégou, Douze, Schmid, TPAMI 33(1), 2011 [PR]; thư viện FAISS (arXiv 2401.08281) [pre].
 - RaBitQ (SIGMOD 2024, 2025) [PR] và TurboQuant (ICLR 2026) [PR]. Preprint "Revisiting RaBitQ and TurboQuant" [pre] báo không tái lập được một phần kết quả của TurboQuant.
 - Bài CIDR 2026 [PR] chỉ ra rằng index pgvector nằm trong storage dạng page của Postgres nên chậm hơn một engine tách rời. Tác giả báo nhanh hơn 2,9–3,5× với HNSW.
 
@@ -71,7 +73,7 @@ Bối cảnh nghiên cứu:
 |---|---|---|
 | IVF `nlist`, `nprobe` | `lists`, `probes` (`pg-vchordrq`, IVFFlat ở B3) | Câu hỏi mở cuối slide ("nprobe bao nhiêu thì recall@10 đạt mà vẫn đúng SLA") chính là Phần B và D |
 | HNSW `M`, `efConstruction`, `efSearch` | `m`, `ef_construction` / `ef_construct`, `ef_search` / `ef` | |
-| PQ, rerank bằng vector đầy đủ | Không có PQ. Lab có nén vô hướng int8, binary, 4-bit (`qd-turbo`), RaBitQ, halfvec. "Rerank" của slide tương ứng `rescore` + `oversampling` | Cùng ý tưởng: tìm trên bản nén, chấm lại bằng vector gốc |
+| PQ, rerank bằng vector đầy đủ | `faiss-ivfpq`: `m`, `nbits`, `nprobe`; rerank = `refine` (FAISS `IndexRefineFlat.k_factor`). Ngoài ra có nén vô hướng int8, binary, 4-bit (`qd-turbo`), RaBitQ, halfvec; ở Qdrant "rerank" là `rescore` + `oversampling` | Cùng ý tưởng: tìm trên bản nén, chấm lại bằng vector gốc. pgvector/VectorChord không có PQ nên IVF-PQ chạy bằng FAISS trong tiến trình |
 | DiskANN | Không có trong lab | Chỉ dùng để bàn ở memo: 100K vector nằm gọn trong RAM, quy mô thật thì khác |
 | recall@k so với kNN chính xác | `recall` trong `sweep`, `fraud`, `branch`, `race` | B3 thêm chỉ số nghiệp vụ `catch@1%` bên cạnh recall, không thay recall |
 | Ước lượng thô chi phí exact kNN (số phép nhân, RAM, băng thông) | Câu A2 và B3c | Dùng cùng cách nhân số dòng lên để suy ra quy mô cần ANN |
@@ -194,6 +196,8 @@ Sau khi sửa, catch và AUC đều dưới 1, và bài toán không còn tầm 
 - Qdrant, payload index và filtering: https://qdrant.tech/documentation/concepts/indexing/
 
 **Index và phục vụ**
+- Jégou et al., Product Quantization for Nearest Neighbor Search [PR]: https://doi.org/10.1109/TPAMI.2010.57
+- The Faiss library [pre]: https://arxiv.org/abs/2401.08281 · FAISS wiki, IndexRefineFlat: https://github.com/facebookresearch/faiss/wiki/Pre--and-post-processing
 - Survey of Vector DBMS, VLDB Journal 2024 [PR]: https://arxiv.org/abs/2310.14021
 - Graph-Based Vector Search: An Experimental Evaluation, SIGMOD 2025 [PR]: https://arxiv.org/pdf/2502.05575
 - Big-ANN NeurIPS'23 [PR]: https://arxiv.org/abs/2409.17424

@@ -29,15 +29,24 @@ python lab.py build --engine qd-int8     && python lab.py sweep --engine qd-int8
 python lab.py plot                       # results/pareto.png
 ```
 
-Còn thời gian thì thêm `pg-halfvec` hoặc `qd-binary`. Không bắt buộc, nhưng có thêm điểm so sánh cho câu B1.
+Còn thời gian thì thêm `pg-halfvec`, `qd-binary` hoặc `faiss-ivfpq` (xem B1b). Không bắt buộc, nhưng có thêm điểm so sánh cho câu B1.
 
 | Engine | Index | `--opt` | `--set` |
 |---|---|---|---|
 | `pg-hnsw` / `pg-halfvec` | HNSW float32 / float16 | `m=16,ef_construction=64` | `ef_search` |
 | `pg-vchordrq` | IVF + RaBitQ | `lists=300,build_threads=4` | `probes`, `epsilon` |
 | `qd-float` / `qd-int8` / `qd-turbo` / `qd-binary` | Qdrant HNSW, có hoặc không nén | `m=16,ef_construct=64`, cộng tuỳ chọn nén | `ef`, `rescore`, `oversampling` |
+| `faiss-ivfpq` | IVF-PQ (FAISS, chạy trong tiến trình, chỉ đọc) | `nlist=300,m=96,nbits=8` | `nprobe`, `refine` |
 
 - **B1.** Lập bảng cho từng cấu hình: build, dung lượng, RAM, recall và QPS tại điểm recall ≥ 0,90 rẻ nhất. VectorChord build nhanh hơn HNSW bao nhiêu lần, và đổi lại mất gì? Nếu có đo `halfvec`: dung lượng giảm bao nhiêu, và vì sao QPS có thể tăng?
+- **B1b (tuỳ chọn, IVF-PQ).** PQ cắt vector 768 chiều thành `m` đoạn con, mỗi đoạn lưu bằng mã `nbits` bit (m=96, nbits=8: 3 072 B → 96 B mỗi vector).
+  ```bash
+  python lab.py build --engine faiss-ivfpq --opt nlist=300,m=96,nbits=8
+  python lab.py sweep --engine faiss-ivfpq                        # refine=1: chỉ xếp hạng bằng mã PQ
+  python lab.py sweep --engine faiss-ivfpq --set refine=4         # lấy 4k ứng viên PQ, chấm lại bằng vector gốc
+  python lab.py build --engine faiss-ivfpq --opt nlist=300,m=48   # mã 48 B
+  ```
+  (i) Với `refine=1`, recall có chạm trần dù tăng `nprobe` không? Trần đó do IVF hay do PQ gây ra? (ii) `refine=4` đổi lại tốn gì: so `index_mb` với `refine_mb` trong `results/state.json`. Nếu phải giữ vector gốc để rerank thì PQ còn tiết kiệm RAM ở đâu? (iii) So với `pg-vchordrq` (IVF + RaBitQ) và `qd-int8`: cùng ý tưởng "tìm trên bản nén, chấm lại bằng bản gốc", khác ở cách nén nào? *Lưu ý:* `faiss-ivfpq` chạy ngay trong tiến trình client, không có mạng, SQL hay container, nên QPS là cận trên và không so ngang hàng với pg/qdrant. Engine này không ghi/xoá được, nên không dùng cho `churn`/`race`; không tính vào 3 cấu hình tối thiểu của B1.
 - **B2.** Chạy lại một điểm 3 lần. QPS và recall dao động bao nhiêu giữa các lần? Khác biệt bao nhiêu giữa hai cấu hình thì mới đáng tin?
 
 ### B3: recall có phải chỉ số nghiệp vụ không? (PaySim)

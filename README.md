@@ -23,7 +23,7 @@ Một ngân hàng bán lẻ muốn thêm bước "tìm các giao dịch đã bi�
 
 **Sau buổi học bạn làm được:**
 - **suy ngân sách độ trễ** từ SLO của cả luồng xuống SLO của một thành phần, rồi kiểm bằng định luật Little;
-- **chọn điểm vận hành trên đường cong recall–QPS** cho HNSW, IVF + RaBitQ và các kiểu nén, và giải thích bằng cơ chế;
+- **chọn điểm vận hành trên đường cong recall–QPS** cho HNSW, IVF + RaBitQ, IVF-PQ và các kiểu nén, và giải thích bằng cơ chế;
 - **phân biệt recall với chỉ số nghiệp vụ**: đo recall thấp, vừa, cao thay đổi tỉ lệ bắt gian lận bao nhiêu;
 - **làm tìm kiếm có lọc theo chi nhánh cho đúng**: hiểu vì sao RLS cộng HNSW trả ít hơn k kết quả, sửa bằng iterative scan hoặc payload index, và kiểm thử 0 rò rỉ chéo kể cả các đường lách RLS;
 - **vận hành dưới ghi đồng thời**: đo insert lag, xoá theo khách hàng (0 ghost) và recall trên tập dữ liệu sống.
