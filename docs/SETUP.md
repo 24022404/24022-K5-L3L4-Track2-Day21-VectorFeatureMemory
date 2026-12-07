@@ -40,10 +40,11 @@ cd ../..
 
 Trên Windows PowerShell, thay `curl -fLO <url>` bằng `Invoke-WebRequest <url> -OutFile <tên tệp>`. Tải tay xong, `python3 check_setup.py` sẽ kiểm checksum.
 
-*(b) PaySim: giảng viên phát file zip* `lab21-paysim.zip` (~190 MB, giải nén ra ~500 MB) qua LMS. Zip có sẵn thư mục `data/paysim/`, gồm:
+*(b) PaySim: giảng viên phát file zip* `lab21-paysim.zip` (~180 MB, giải nén ra ~500 MB) qua LMS. Zip có sẵn thư mục `data/paysim/`, gồm:
 - `paysim.csv`: bản PaySim đầy đủ (6,36 triệu giao dịch, bản mirror trên Hugging Face `kohdified/synthetic-financial-data`);
 - `paysim-tx-100k.parquet` và `paysim-stats.json`: tập con 100 000 hàng và số thống kê tham chiếu, sinh từ `paysim.csv`;
-- `SHA256SUMS`: checksum của ba tệp trên.
+- `SHA256SUMS`: checksum của ba tệp trên;
+- `NGUON.txt`: ghi công tác giả PaySim và giấy phép CC-BY-SA-4.0. Nếu chia sẻ lại dữ liệu, giữ tệp này đi kèm.
 
 Giải nén ở thư mục gốc repo để các tệp nằm đúng `data/paysim/`:
 
